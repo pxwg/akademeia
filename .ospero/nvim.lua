@@ -287,6 +287,12 @@ return function(root)
     vim.keymap.set("n", "<leader>zf", find_card, { buffer = buf, desc = "Find card" })
     if card then
       vim.keymap.set("n", "<leader>zd", delete_card, { buffer = buf, desc = "Delete card" })
+      vim.keymap.set("n", "<leader>oz", function()
+        vim.lsp.buf.code_action({
+          context = { only = { "refactor.rewrite.ospero.registerCard" } },
+          apply = true,
+        })
+      end, { buffer = buf, desc = "Register child card" })
       vim.keymap.set("n", "grd", vim.lsp.buf.definition, { buffer = buf, desc = "Go to definition" })
       if vim.bo[buf].filetype == "typst" then
         start(buf, true)

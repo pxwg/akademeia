@@ -247,6 +247,8 @@ let serve root =
                               ("tokenModifiers", list []);
                             ] );
                       ] );
+                  ( "codeActionProvider",
+                    obj [ ("codeActionKinds", list [ str Register_card.kind ]) ] );
                   ("hoverProvider", bool true);
                   ("definitionProvider", bool true);
                   ("referencesProvider", bool true);
@@ -279,6 +281,62 @@ let serve root =
         publish file `Null [];
         update ~reload:true ();
         `Null
+    | "textDocument/codeAction"
+      when match params |> member "context" |> member "only" with
+           | `List kinds ->
+               List.exists
+                 (function
+                   | `String kind ->
+                       kind = Register_card.kind
+                       || String.starts_with ~prefix:(kind ^ ".") Register_card.kind
+                   | _ -> false)
+                 kinds
+           | _ -> true -> (
+        let file = file () in
+        let sources, observation, _, _ = refresh ~reload:true () in
+        match Files.find_opt file !buffers with
+        | None -> list []
+        | Some (source, version) ->
+            let action =
+              Option.bind
+                (offset source (params |> member "range" |> member "start"))
+                (fun at -> Register_card.propose ~file ~source ~at ~sources observation)
+            in
+            Option.to_list action
+            |> List.map (fun (registration : Register_card.edit) ->
+                let insert at text =
+                  obj [ ("range", range source at at); ("newText", str text) ]
+                in
+                let edits =
+                  Option.to_list
+                    (Option.map
+                       (fun at ->
+                         let newline =
+                           match String.index_from_opt source at '\n' with
+                           | Some ending when ending > at && source.[ending - 1] = '\r' ->
+                               "\r\n"
+                           | _ -> "\n"
+                         in
+                         insert at ("///" ^ newline))
+                       registration.marker)
+                  @ [ insert registration.label (" <" ^ registration.id ^ ">") ]
+                in
+                let change =
+                  obj
+                    [
+                      ( "textDocument",
+                        obj [ ("uri", str (uri file)); ("version", version) ] );
+                      ("edits", list edits);
+                    ]
+                in
+                obj
+                  [
+                    ("title", str ("Register child card " ^ registration.id));
+                    ("kind", str Register_card.kind);
+                    ("edit", obj [ ("documentChanges", list [ change ]) ]);
+                  ])
+            |> list)
+    | "textDocument/codeAction" -> list []
     | "workspace/symbol" ->
         let sources, observation, _, _ = refresh ~reload:true () in
         let pattern =
