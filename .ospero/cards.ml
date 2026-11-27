@@ -1,0 +1,168 @@
+open Ospero.Core
+module Syntax = Ospero.Syntax
+module Typst = Syntax.Lang.Typst
+module P = Provenance
+module O = Observation
+module Files = Map.Make (String)
+module Ids = Set.Make (Graph.Vertex_id)
+
+let name = Graph.Vertex_id.to_string
+let tags = [ "physics"; "math" ]
+
+let schema =
+  Schema.(
+    record (optional "tags" (list (choice (List.map (fun s -> (s, s)) tags))) ~default:[]))
+
+type relation = Reference | Inclusion
+
+type action =
+  | Define of Text.t P.located
+  | Link of string P.located
+  | Include of string P.located
+
+let define =
+  Syntax.Action.declare ~name:"define"
+    Syntax.Args.(spec (required "contents" contents ~get:Fun.id))
+
+let reference name =
+  Syntax.Action.declare ~name Syntax.Args.(spec (required "target" string ~get:Fun.id))
+
+let link = reference "link"
+let include_note = reference "include"
+
+let input =
+  Syntax.Frontend_input.create ~metadata:schema
+    [
+      Syntax.Frontend_input.action define ~decode:(fun contents -> Ok (Define contents));
+      Syntax.Frontend_input.action link ~decode:(fun target -> Ok (Link target));
+      Syntax.Frontend_input.action include_note ~decode:(fun target ->
+          Ok (Include target));
+    ]
+
+let config =
+  let actions =
+    Typst.actions
+    |> Typst.Sugar.nested_card define (fun ~contents ~depth:_ -> contents)
+    |> Typst.Sugar.references link Fun.id
+    |> Typst.Sugar.include_note include_note Fun.id
+  in
+  Syntax.configure [ Typst.adapter ~actions input ]
+
+module Decode = Frontend.Decode (struct
+  type metadata = string list
+  type nonrec action = action
+
+  let decode_metadata = Syntax.Frontend_input.decode_metadata input
+  let decode_action = Syntax.Frontend_input.decode_action input
+end)
+
+let observe (project : Frontend.raw_project) =
+  let identities = Ids.of_list project.identities in
+  let module Driver = Frontend.Make (struct
+    include Decode
+
+    type nonrec relation = relation
+    type consumption = unit
+    type error = Frontend.Diagnostic.t
+
+    let relate relation (target : string P.located) =
+      match Graph.Vertex_id.of_string target.value with
+      | Ok id when relation = Inclusion || Ids.mem id identities ->
+          [ O.Relate { relation; target = { target with value = id } } ]
+      | _ -> []
+
+    let interpret = function
+      | Link target -> relate Reference target
+      | Include target -> relate Inclusion target
+      | Define contents -> (
+          match Syntax.parse_contents config contents with
+          | Ok note -> [ O.Define (decode_source note) ]
+          | Error errors -> List.map (fun diagnostic -> O.Fail diagnostic) errors)
+  end) in
+  Driver.observe project
+
+let parse file native =
+  Syntax.parse_project config [ { Syntax.file; language = Typst.language; native } ]
+
+let is_source directory file =
+  String.starts_with ~prefix:(directory ^ "/") file
+  && Filename.check_suffix file ".typ"
+  && not
+       (List.exists
+          (fun part -> part = "." || part = ".." || part = "")
+          (String.split_on_char '/'
+             (String.sub file
+                (String.length directory + 1)
+                (String.length file - String.length directory - 1))))
+
+let disk_sources directory =
+  let rec walk files path =
+    match (Unix.lstat path).st_kind with
+    | Unix.S_DIR ->
+        Array.fold_left
+          (fun files entry -> walk files (Filename.concat path entry))
+          files (Sys.readdir path)
+    | Unix.S_REG when Filename.check_suffix path ".typ" ->
+        Files.add path (In_channel.with_open_bin path In_channel.input_all) files
+    | _ -> files
+    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> files
+  in
+  walk Files.empty directory
+
+let definition observation id =
+  O.definitions observation id
+  |> List.find_opt (fun (decl : _ O.definition) -> decl.rejected = [])
+
+let contains file at (span : P.span) =
+  span.file = file && span.start <= at && at < span.stop
+
+let at_span file at = Option.fold ~none:false ~some:(contains file at)
+
+let target_at observation file at =
+  match
+    O.references observation
+    |> List.find_opt (fun (r : _ O.reference) -> at_span file at r.call)
+  with
+  | Some r -> Some r.target.value
+  | None ->
+      O.all_definitions observation
+      |> List.find_map (fun (d : _ O.definition) ->
+          if at_span file at d.id.span then Some d.id.value else None)
+
+let title source =
+  if String.starts_with ~prefix:"#text(" source && String.ends_with ~suffix:")" source
+  then
+    match Yojson.Safe.from_string (String.sub source 6 (String.length source - 7)) with
+    | `String title -> title
+    | _ | (exception Yojson.Json_error _) -> source
+  else source
+
+let diagnostic_text (d : Frontend.Diagnostic.t) =
+  match d.problem with
+  | Invalid message -> message
+  | Missing_identity _ -> "Add a trailing <id> to declare this card"
+  | Unknown_field { name; _ } -> "Unknown metadata field: " ^ name
+  | Duplicate_field name -> "Duplicate metadata field: " ^ name
+  | Invalid_choice { given; choices } ->
+      given ^ " must be one of " ^ String.concat ", " choices
+  | Type_mismatch _ -> "Expected tags to be an array of strings"
+  | _ -> "Invalid card declaration"
+
+let problems observation diagnostics =
+  let unpack fallback (d : Frontend.Diagnostic.t) =
+    ((match d.span with Some _ -> d.span | None -> fallback), diagnostic_text d)
+  in
+  List.map (unpack None) diagnostics
+  @ List.concat_map
+      (fun (issue : _ P.located) ->
+        match issue.value with
+        | O.Metadata_error (_, Frontend.Metadata_decode errors)
+        | O.Action_error
+            (_, Frontend.Action_decode (Unread errors | Undecoded (_, errors))) ->
+            List.map (unpack issue.span) errors
+        | O.Action_error (_, Frontend.Interpretation error) -> [ unpack issue.span error ]
+        | O.Duplicate_definition id -> [ (issue.span, "Duplicate card: " ^ name id) ]
+        | O.Reference_error { problem = Graph.Missing_endpoint (_, _, id); _ } ->
+            [ (issue.span, "Unresolved card: " ^ name id) ]
+        | _ -> [])
+      (O.issues observation)

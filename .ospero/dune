@@ -1,0 +1,3 @@
+(executable
+ (name card_lsp)
+ (libraries ospero yojson uri unix str))
