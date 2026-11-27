@@ -122,14 +122,11 @@ let contains file at (span : P.span) =
 
 let at_span file at = Option.fold ~none:false ~some:(contains file at)
 
-let target_at observation file at =
-  match
-    O.references observation
-    |> List.find_opt (fun (r : _ O.reference) -> at_span file at r.call)
-  with
+let target_at references definitions file at =
+  match List.find_opt (fun (r : _ O.reference) -> at_span file at r.call) references with
   | Some r -> Some r.target.value
   | None ->
-      O.all_definitions observation
+      definitions
       |> List.find_map (fun (d : _ O.definition) ->
           if at_span file at d.id.span then Some d.id.value else None)
 

@@ -38,11 +38,24 @@ let calls observation =
   in
   [ { Policy.id = inheritance; inputs = [ input ]; definition } ]
 
-let graph observation =
-  match Policy_wiring.compile_observation ~observation ~input ~calls with
-  | Error _ -> failwith "Invalid card inheritance wiring"
-  | Ok compiled -> (
-      let outcome = List.assoc inheritance (Policy_wiring.evaluate compiled) in
-      match outcome.result with
-      | Success state -> Option.get (Policy.State.graph state)
-      | Error _ -> failwith "Card inheritance policy failed")
+let notes observation =
+  let graph = O.graph observation in
+  let has_children =
+    Graph.vertices graph
+    |> List.exists (fun (v : _ Graph.vertex) ->
+        Option.is_some (Option.join (O.generated_from observation v.id)))
+  in
+  if not has_children then fun id ->
+    Option.map (fun (v : _ Graph.vertex) -> v.note) (Graph.find_vertex graph id)
+  else
+    match Policy_wiring.compile_observation ~observation ~input ~calls with
+    | Error _ -> failwith "Invalid card inheritance wiring"
+    | Ok compiled -> (
+        let outcome = List.assoc inheritance (Policy_wiring.evaluate compiled) in
+        match outcome.result with
+        | Success state -> (
+            fun id ->
+              match Policy.State.vertex state id with
+              | Some (Ready note | Degraded (note, _)) -> Some note
+              | _ -> None)
+        | Error _ -> failwith "Card inheritance policy failed")

@@ -16,14 +16,12 @@ let legend =
 
 let indices = List.mapi (fun index (kind, _) -> (kind, index)) legend
 
-let data ~file ~source observation =
+let data ~source ~starts ~(outline : (_, _, _) Card.outline) references =
   let spans = ref [] in
   let add kind start stop =
     if start < stop then spans := (start, stop, List.assoc kind indices) :: !spans
   in
-  let located kind =
-    Option.iter (fun (s : P.span) -> if s.file = file then add kind s.start s.stop)
-  in
+  let located kind = Option.iter (fun (s : P.span) -> add kind s.start s.stop) in
   let marker start stop =
     let start = Completion.forward Completion.blank source stop start in
     add Marker start (min stop (start + 3))
@@ -34,7 +32,6 @@ let data ~file ~source observation =
     | Some newline when newline + 1 < stop -> metadata_markers (newline + 1) stop
     | _ -> ()
   in
-  let outline = Typst.scan ~file source in
   List.iter
     (fun heading ->
       match heading.Card.metadata_span with
@@ -75,32 +72,32 @@ let data ~file ~source observation =
       let keyword = Completion.forward Completion.blank source stop (first + 3) in
       add Marker keyword (min stop (keyword + 3)))
     outline.closes;
-  List.iter
-    (fun (r : _ O.reference) -> located Identity r.target.span)
-    (O.references observation);
+  List.iter (fun (r : _ O.reference) -> located Identity r.target.span) references;
   (* LSP encodes single-line tokens as line and column deltas in negotiated units. *)
-  let rec encode line line_start last_line last_column last_stop acc = function
+  let rec encode line last_line last_column last_stop acc = function
     | [] -> List.rev acc
-    | (start, stop, kind) :: remaining as spans -> (
-        match String.index_from_opt source line_start '\n' with
-        | Some newline when start >= newline ->
-            encode (line + 1) (newline + 1) last_line last_column last_stop acc spans
-        | newline ->
-            let line_stop = Option.value newline ~default:(String.length source) in
-            let line_stop =
-              if line_stop > line_start && source.[line_stop - 1] = '\r' then
-                line_stop - 1
-              else line_stop
+    | (start, stop, kind) :: remaining as spans ->
+        if line + 1 < Array.length starts && start >= starts.(line + 1) then
+          encode (line + 1) last_line last_column last_stop acc spans
+        else
+          let line_start = starts.(line) in
+          let line_stop =
+            if line + 1 < Array.length starts then starts.(line + 1) - 1
+            else String.length source
+          in
+          let line_stop =
+            if line_stop > line_start && source.[line_stop - 1] = '\r' then line_stop - 1
+            else line_stop
+          in
+          let ending = min stop line_stop in
+          if start >= ending || start < last_stop then
+            encode line last_line last_column last_stop acc remaining
+          else
+            let column = start - line_start in
+            let delta = if line = last_line then column - last_column else column in
+            let acc =
+              0 :: kind :: (ending - start) :: delta :: (line - last_line) :: acc
             in
-            let ending = min stop line_stop in
-            if start >= ending || start < last_stop then
-              encode line line_start last_line last_column last_stop acc remaining
-            else
-              let column = start - line_start in
-              let delta = if line = last_line then column - last_column else column in
-              let acc =
-                0 :: kind :: (ending - start) :: delta :: (line - last_line) :: acc
-              in
-              encode line line_start line column ending acc remaining)
+            encode line line column ending acc remaining
   in
-  encode 0 0 0 0 0 [] (List.sort_uniq compare !spans)
+  encode 0 0 0 0 [] (List.sort_uniq compare !spans)

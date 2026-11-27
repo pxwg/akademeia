@@ -127,15 +127,15 @@ let references ~file ~source ~at observation =
           let id = name vertex.id and title = title vertex.note.title.text in
           item ~kind:18 ~detail:id ~filter:(title ^ " " ^ id) title start stop id)
 
-let items ~snippets ~file ~source ~at observation =
-  let outline = Typst.scan ~file source in
+let items ~snippets ~file ~source ~at ~outline observation =
+  let outline = Lazy.force outline in
   match
     List.find_map
       (fun heading ->
         match heading.Ospero.Syntax.Lang.Card.metadata_span with
         | Some span when span.start <= at && at <= span.stop -> Some span
         | _ -> None)
-      outline.headings
+      outline.Ospero.Syntax.Lang.Card.headings
   with
   | Some block -> metadata ~snippets ~source ~block ~at
   | None -> references ~file ~source ~at observation
