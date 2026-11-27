@@ -1,0 +1,4 @@
+[submodule ".ospero/ospero"]
+	path = .ospero/ospero
+	url = https://github.com/pxwg/ospero.git
+	branch = test/lit
