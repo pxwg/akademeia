@@ -23,6 +23,6 @@ opam exec -- dune build --root .ospero ./card_lsp.exe
 = 配分函数 <partition-function>
 ```
 
-新卡片把输入的标题直接写成 Typst 标记。模板开头导入 `/.ospero/card.typ` 并 `#show: card-source`，随后是元数据与卡片标题。单卡编译时使用 `typst compile --root . notes/<id>.typ`，让跨卡片引用在独立文档中有可读的显示。
+新卡片把输入的标题直接写成 Typst 标记。模板开头导入 `/.ospero/card.typ` 并 `#show: card-source`，随后是元数据与卡片标题。新卡片预填 `/// tags = []`，光标停在 `]` 上，按 `i` 即可进入数组补全标签。单卡编译时使用 `typst compile --root . notes/<id>.typ`，让跨卡片引用在独立文档中有可读的显示。
 
 在元数据和 `@id` 处使用 LSP 补全。卡片标题、ID、引用、元数据字段和标签值会获得语义高亮。对卡片引用，Neovim 的 `K`、`grd` 和 `grr` 分别显示标题与标签、跳到定义和查找引用。Neovim 把可解析的引用显示成 `[标题]` 或 `[自定义文字]`。光标进入引用内部时显示源码，同一行上的其他引用仍保留标题显示。

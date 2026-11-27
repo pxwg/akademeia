@@ -129,11 +129,11 @@ return function(root)
     local text = ([[#import "/.ospero/card.typ": card-source, include-note
 #show: card-source
 
-///%s
+/// tags = []
 = %s <%s>
 
 
-]]):format(" ", title, id)
+]]):format(title, id)
     local count, write_error = vim.uv.fs_write(fd, text, 0)
     local closed, close_error = vim.uv.fs_close(fd)
     if count ~= #text or not closed then
@@ -141,7 +141,7 @@ return function(root)
       return notify(write_error or close_error or "Incomplete card write")
     end
     vim.cmd.edit({ args = { file } })
-    vim.api.nvim_win_set_cursor(0, { 7, 0 })
+    vim.api.nvim_win_set_cursor(0, { 4, #"/// tags = [" })
   end
 
   local function new_card()
