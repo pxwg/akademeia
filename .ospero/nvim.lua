@@ -293,7 +293,7 @@ return function(root)
           apply = true,
         })
       end, { buffer = buf, desc = "Register child card" })
-      vim.keymap.set("n", "grd", vim.lsp.buf.definition, { buffer = buf, desc = "Go to definition" })
+      -- vim.keymap.set("n", "grd", vim.lsp.buf.definition, { buffer = buf, desc = "Go to definition" })
       if vim.bo[buf].filetype == "typst" then
         start(buf, true)
         start_tinymist(buf)
@@ -321,27 +321,37 @@ return function(root)
     end,
   })
   if titles then
+    local redraw_pending = false
+    local function redraw()
+      if redraw_pending then
+        return
+      end
+      redraw_pending = true
+      vim.schedule(function()
+        redraw_pending = false
+        titles.redraw()
+      end)
+    end
     local function configure_window()
       local win = vim.api.nvim_get_current_win()
       if source(vim.api.nvim_win_get_buf(win)) then
         vim.wo[win].conceallevel = 2
         vim.wo[win].concealcursor = "nvic"
       end
-      vim.schedule(titles.redraw)
+      redraw()
     end
     vim.api.nvim_create_autocmd({ "BufWinEnter", "WinEnter" }, { group = group, callback = configure_window })
-    vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI", "WinClosed" }, {
-      group = group,
-      callback = function()
-        vim.schedule(titles.redraw)
-      end,
-    })
+    vim.api.nvim_create_autocmd("WinClosed", { group = group, callback = redraw })
+    local function redraw_card(event)
+      if source(event.buf) then
+        redraw()
+      end
+    end
+    vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, { group = group, callback = redraw_card })
     vim.api.nvim_create_autocmd("OptionSet", {
       group = group,
       pattern = { "conceallevel", "concealcursor" },
-      callback = function()
-        vim.schedule(titles.redraw)
-      end,
+      callback = redraw_card,
     })
     vim.api.nvim_create_autocmd({ "BufUnload", "LspDetach" }, {
       group = group,
