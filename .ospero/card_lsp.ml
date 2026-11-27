@@ -129,7 +129,8 @@ let serve root =
         sources;
     let batches = Files.bindings !parsed |> List.map (fun (_, (_, batch)) -> batch) in
     let observation, diagnostics = observe_batches batches in
-    let current = (sources, observation, diagnostics) in
+    let effective = lazy (Card_policy.graph observation) in
+    let current = (sources, observation, diagnostics, effective) in
     snapshot := Some current;
     current
   in
@@ -150,7 +151,7 @@ let serve root =
       ]
   in
   let update ~reload () =
-    let _, observation, diagnostics = refresh ~reload () in
+    let _, observation, diagnostics, _ = refresh ~reload () in
     let by_file =
       problems observation diagnostics
       |> List.fold_left
@@ -279,7 +280,7 @@ let serve root =
         update ~reload:true ();
         `Null
     | "workspace/symbol" ->
-        let sources, observation, _ = refresh ~reload:true () in
+        let sources, observation, _, _ = refresh ~reload:true () in
         let pattern =
           params |> member "query" |> to_string |> String.lowercase_ascii
           |> Str.regexp_string
@@ -307,7 +308,7 @@ let serve root =
         |> list
     | "textDocument/semanticTokens/full" -> (
         let file = file () in
-        let sources, observation, _ = current () in
+        let sources, observation, _, _ = current () in
         match Files.find_opt file sources with
         | None -> `Null
         | Some source ->
@@ -315,7 +316,7 @@ let serve root =
             obj [ ("data", list (List.map int data)) ])
     | "textDocument/completion" ->
         let file = file () in
-        let sources, observation, _ = current () in
+        let sources, observation, _, _ = current () in
         at file sources (fun source point ->
             Completion.items ~snippets:!snippets ~file ~source ~at:point observation
             |> List.map (fun (i : Completion.item) ->
@@ -335,20 +336,20 @@ let serve root =
             |> list)
     | "textDocument/hover" | "textDocument/definition" | "textDocument/references" ->
         let file = file () in
-        let sources, observation, _ = current () in
+        let sources, observation, _, effective = current () in
         at file sources (fun _ point ->
             match target_at observation file point with
             | None -> `Null
             | Some id when method_ = "textDocument/definition" ->
                 Option.value ~default:`Null (location_of sources observation id)
             | Some id when method_ = "textDocument/hover" -> (
-                match Graph.find_vertex (O.graph observation) id with
+                match Graph.find_vertex (Lazy.force effective) id with
                 | None -> `Null
                 | Some v ->
                     let lines = [ title v.note.title.text; name id ] in
                     let lines =
                       match v.note.metadata with
-                      | Ok (_ :: _ as tags) ->
+                      | Ok { tags = Some (_ :: _ as tags) } ->
                           lines @ [ "tags: " ^ String.concat ", " tags ]
                       | _ -> lines
                     in
@@ -375,7 +376,7 @@ let serve root =
                 list (declarations @ refs))
     | "ospero/deleteTarget" ->
         let file = file () in
-        let sources, observation, _ = refresh ~reload:true () in
+        let sources, observation, _, _ = refresh ~reload:true () in
         let saved =
           match Files.find_opt file !disk with
           | Some saved -> saved

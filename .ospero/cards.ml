@@ -9,9 +9,13 @@ module Ids = Set.Make (Graph.Vertex_id)
 let name = Graph.Vertex_id.to_string
 let tags = [ "physics"; "math" ]
 
+type metadata = { tags : string list option }
+
 let schema =
   Schema.(
-    record (optional "tags" (list (choice (List.map (fun s -> (s, s)) tags))) ~default:[]))
+    record
+      (let+ tags = option "tags" (list (choice (List.map (fun s -> (s, s)) tags))) in
+       { tags }))
 
 type relation = Reference | Inclusion
 
@@ -49,7 +53,7 @@ let config =
   Syntax.configure [ Typst.adapter ~actions input ]
 
 module Decode = Frontend.Decode (struct
-  type metadata = string list
+  type nonrec metadata = metadata
   type nonrec action = action
 
   let decode_metadata = Syntax.Frontend_input.decode_metadata input
