@@ -1,0 +1,249 @@
+return function(root)
+  root = vim.uv.fs_realpath(root) or vim.fs.normalize(root)
+  local notes = root .. "/notes"
+  local name = "akademeia-ospero"
+  local group = vim.api.nvim_create_augroup(name .. ":" .. root, { clear = true })
+
+  local function notify(message)
+    vim.notify(message, vim.log.levels.ERROR, { title = "Akademeia" })
+  end
+
+  local function source(buf)
+    local path = vim.api.nvim_buf_get_name(buf)
+    return vim.startswith(path, notes .. "/") and vim.endswith(path, ".typ")
+  end
+
+  local function start(buf, attach)
+    if not vim.uv.fs_stat(root .. "/.ospero/ospero/dune-project") then
+      notify("Run git submodule update --init before starting Ospero")
+      return
+    end
+    return vim.lsp.start({
+      name = name,
+      root_dir = root,
+      cmd = {
+        "opam",
+        "exec",
+        "--",
+        "dune",
+        "exec",
+        "--root",
+        root .. "/.ospero",
+        "--no-print-directory",
+        "./card_lsp.exe",
+        "--",
+        root,
+      },
+      get_language_id = function()
+        return "typst"
+      end,
+    }, { bufnr = buf, attach = attach })
+  end
+
+  local function ready(buf, attach)
+    local id = start(buf, attach)
+    local client = id and vim.lsp.get_client_by_id(id)
+    if not client then
+      return
+    end
+    if
+      not client.initialized
+      and not vim.wait(5000, function()
+        return client.initialized or client:is_stopped()
+      end, 25)
+    then
+      notify("Ospero is still starting")
+    elseif client.initialized then
+      return client
+    else
+      notify("Ospero failed to start. See :LspLog")
+    end
+  end
+
+  local function create_card(id, title)
+    vim.fn.mkdir(notes, "p")
+    if vim.uv.fs_realpath(notes) ~= notes then
+      return notify("Cannot create cards in " .. notes)
+    end
+    local manual = id ~= nil
+    local stamp = id or os.date("%Y%m%dT%H%M%S")
+    local index, file, fd = 0
+    repeat
+      id = stamp .. (index == 0 and "" or "-" .. index)
+      file = notes .. "/" .. id .. ".typ"
+      local err, code
+      fd, err, code = vim.uv.fs_open(file, "wx", 438)
+      if not fd and (manual or code ~= "EEXIST") then
+        return notify(code == "EEXIST" and ("Card already exists: " .. id) or err)
+      end
+      index = index + 1
+    until fd
+    local text = ("///\n= %s <%s>\n\n"):format(title, id)
+    local count, write_error = vim.uv.fs_write(fd, text, 0)
+    local closed, close_error = vim.uv.fs_close(fd)
+    if count ~= #text or not closed then
+      vim.uv.fs_unlink(file)
+      return notify(write_error or close_error or "Incomplete card write")
+    end
+    vim.cmd.edit({ args = { file } })
+    vim.api.nvim_win_set_cursor(0, { 3, 0 })
+  end
+
+  local function new_card()
+    vim.ui.input({ prompt = "Card path under notes/ (blank for timestamp): " }, function(path)
+      if path == nil then
+        return
+      end
+      path = vim.trim(path)
+      local id
+      if path ~= "" then
+        id = path:gsub("^notes/", ""):gsub("%.typ$", "")
+        if not id:match("^[A-Za-z0-9_][A-Za-z0-9_.%-]*$") then
+          return notify("Enter a card filename using letters, digits, underscores, hyphens or dots")
+        end
+      end
+      vim.ui.input({ prompt = "Card title: " }, function(title)
+        title = vim.trim(title or "")
+        if title == "" then
+          return
+        end
+        if title:find("%c") then
+          return notify("Enter a single-line title")
+        end
+        create_card(id, title)
+      end)
+    end)
+  end
+
+  local function find_card()
+    local buf = vim.api.nvim_get_current_buf()
+    local client = ready(buf, source(buf))
+    if not client then
+      return
+    end
+    client:request("workspace/symbol", { query = "" }, function(err, symbols)
+      if err then
+        return notify(err.message)
+      end
+      local items = {}
+      for _, symbol in ipairs(symbols or {}) do
+        local location = symbol.location
+        local point = location.range.start
+        items[#items + 1] = {
+          text = symbol.name .. "  " .. symbol.containerName,
+          file = vim.uri_to_fname(location.uri),
+          pos = { point.line + 1, point.character },
+        }
+      end
+      if #items == 0 then
+        return vim.notify("No cards", vim.log.levels.INFO, { title = "Akademeia" })
+      end
+      local ok, snacks = pcall(require, "snacks")
+      if ok then
+        snacks.picker.pick({ title = "Cards", items = items, format = "text", preview = "file" })
+        return
+      end
+      vim.ui.select(items, {
+        prompt = "Cards",
+        format_item = function(item)
+          return item.text
+        end,
+      }, function(item)
+        if item then
+          vim.cmd.edit({ args = { item.file } })
+          vim.api.nvim_win_set_cursor(0, item.pos)
+        end
+      end)
+    end, buf)
+  end
+
+  local function delete_card()
+    local buf = vim.api.nvim_get_current_buf()
+    local win = vim.api.nvim_get_current_win()
+    local file = vim.api.nvim_buf_get_name(buf)
+    if vim.bo[buf].modified then
+      return notify("Save the card before deleting it")
+    end
+    local client = ready(buf, true)
+    if not client then
+      return
+    end
+    local function stamp()
+      local st = vim.uv.fs_lstat(file)
+      if st and st.type == "file" and vim.uv.fs_realpath(file) == file then
+        return { st.dev, st.ino, st.size, st.mtime, st.ctime }
+      end
+    end
+    local function target()
+      local response, err = client:request_sync(
+        "ospero/deleteTarget",
+        vim.lsp.util.make_position_params(win, client.offset_encoding),
+        2000,
+        buf
+      )
+      if not response or response.err or not response.result then
+        notify(response and response.err and response.err.message or err or "Card unavailable")
+        return
+      end
+      return response.result
+    end
+    local before = stamp()
+    if not before then
+      return notify("Deletion requires a saved card file")
+    end
+    local card = target()
+    if not card then
+      return
+    end
+    if vim.fn.confirm(("Delete %s (%s) and its contents?"):format(card.title, card.id), "&Delete\n&Cancel", 2) ~= 1 then
+      return
+    end
+    if vim.api.nvim_get_current_buf() ~= buf or vim.bo[buf].modified or vim.api.nvim_buf_get_name(buf) ~= file then
+      return notify("The card buffer changed")
+    end
+    local checked = target()
+    if not checked then
+      return
+    end
+    if checked.id ~= card.id or not vim.deep_equal(before, stamp()) then
+      return notify("The card file changed")
+    end
+    local removed, err = vim.uv.fs_unlink(file)
+    if not removed then
+      return notify(err)
+    end
+    vim.api.nvim_buf_delete(buf, {})
+  end
+
+  local function setup(buf)
+    if vim.bo[buf].buftype ~= "" then
+      return
+    end
+    local card = source(buf)
+    if not card then
+      local cwd = vim.uv.cwd()
+      local path = vim.api.nvim_buf_get_name(buf)
+      local dashboard = vim.bo[buf].filetype == "hello" and path == root .. "/Dashboard"
+      if (path ~= "" and not dashboard) or not (cwd == root or vim.startswith(cwd, root .. "/")) then
+        return
+      end
+    end
+    vim.keymap.set("n", "<leader>zn", new_card, { buffer = buf, desc = "New card" })
+    vim.keymap.set("n", "<leader>zf", find_card, { buffer = buf, desc = "Find card" })
+    if card then
+      vim.keymap.set("n", "<leader>zd", delete_card, { buffer = buf, desc = "Delete card" })
+      vim.keymap.set("n", "grd", vim.lsp.buf.definition, { buffer = buf, desc = "Go to definition" })
+      if vim.bo[buf].filetype == "typst" then
+        start(buf, true)
+      end
+    end
+  end
+
+  vim.api.nvim_create_autocmd({ "BufEnter", "FileType" }, {
+    group = group,
+    callback = function(event)
+      setup(event.buf)
+    end,
+  })
+  setup(vim.api.nvim_get_current_buf())
+end
