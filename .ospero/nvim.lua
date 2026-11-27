@@ -75,6 +75,39 @@ return function(root)
     end
   end
 
+  local function owns_tinymist(client)
+    return client.config._akademeia_root == root
+  end
+
+  local function start_tinymist(buf)
+    if vim.fn.executable("tinymist") ~= 1 then
+      return
+    end
+    local settings = {
+      rootPath = root,
+      projectResolution = "singleFile",
+      exportPdf = "never",
+      typstExtraArgs = { "--root", root },
+    }
+    local id = vim.lsp.start({
+      name = "tinymist",
+      cmd = { "tinymist" },
+      root_dir = root,
+      _akademeia_root = root,
+      settings = settings,
+      init_options = settings,
+    }, { bufnr = buf, reuse_client = owns_tinymist })
+    if id then
+      for _, client in ipairs(vim.lsp.get_clients({ bufnr = buf, name = "tinymist" })) do
+        if not owns_tinymist(client) then
+          vim.lsp.buf_detach_client(buf, client.id)
+          vim.diagnostic.reset(vim.lsp.diagnostic.get_namespace(client.id), buf)
+          vim.diagnostic.reset(vim.lsp.diagnostic.get_namespace(client.id, true), buf)
+        end
+      end
+    end
+  end
+
   local function create_card(id, title)
     vim.fn.mkdir(notes, "p")
     if vim.uv.fs_realpath(notes) ~= notes then
@@ -93,7 +126,14 @@ return function(root)
       end
       index = index + 1
     until fd
-    local text = ("///\n= %s <%s>\n\n"):format(title, id)
+    local text = ([[#import "/.ospero/card.typ": card-source, include-note
+#show: card-source
+
+///%s
+= %s <%s>
+
+
+]]):format(" ", title, id)
     local count, write_error = vim.uv.fs_write(fd, text, 0)
     local closed, close_error = vim.uv.fs_close(fd)
     if count ~= #text or not closed then
@@ -101,7 +141,7 @@ return function(root)
       return notify(write_error or close_error or "Incomplete card write")
     end
     vim.cmd.edit({ args = { file } })
-    vim.api.nvim_win_set_cursor(0, { 3, 0 })
+    vim.api.nvim_win_set_cursor(0, { 7, 0 })
   end
 
   local function new_card()
@@ -250,6 +290,7 @@ return function(root)
       vim.keymap.set("n", "grd", vim.lsp.buf.definition, { buffer = buf, desc = "Go to definition" })
       if vim.bo[buf].filetype == "typst" then
         start(buf, true)
+        start_tinymist(buf)
       end
     end
   end
@@ -258,6 +299,19 @@ return function(root)
     group = group,
     callback = function(event)
       setup(event.buf)
+    end,
+  })
+  vim.api.nvim_create_autocmd("LspAttach", {
+    group = group,
+    callback = function(event)
+      local client = vim.lsp.get_client_by_id(event.data.client_id)
+      if client and client.name == "tinymist" and not owns_tinymist(client) and source(event.buf) then
+        vim.schedule(function()
+          if vim.api.nvim_buf_is_loaded(event.buf) then
+            start_tinymist(event.buf)
+          end
+        end)
+      end
     end,
   })
   if titles then
