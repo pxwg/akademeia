@@ -71,6 +71,35 @@ let location_of sources observation id =
   Option.bind (definition observation id) (fun d ->
       Option.bind d.id.span (location sources))
 
+(* The Lit renderer validates each span against the current buffer text. *)
+let reference_titles observation file source =
+  let graph = O.graph observation in
+  O.references observation
+  |> List.filter_map (fun (reference : _ O.reference) ->
+      match (reference.edges, reference.call, reference.target.span) with
+      | [ { Graph.relation = Reference; _ } ], Some span, Some target
+        when span.file = file ->
+          Graph.find_vertex graph reference.target.value
+          |> Option.map (fun (vertex : _ Graph.note Graph.vertex) ->
+              let label = title vertex.note.title.text in
+              let supplement_start = target.stop + 1 in
+              let label =
+                if
+                  source.[span.start] = '@'
+                  && supplement_start < span.stop - 1
+                  && source.[target.stop] = '['
+                then Completion.slice source supplement_start (span.stop - 1)
+                else label
+              in
+              obj
+                [
+                  ("range", range source span.start span.stop);
+                  ("source", str (Completion.slice source span.start span.stop));
+                  ("label", str label);
+                ])
+      | _ -> None)
+  |> list
+
 let observe_batches batches =
   let projects, diagnostics = List.split batches in
   let observation =
@@ -147,7 +176,18 @@ let serve root =
            Files.empty
     in
     Files.iter
-      (fun file (_, version) ->
+      (fun file (source, version) ->
+        send
+          [
+            ("method", str "ospero/titles");
+            ( "params",
+              obj
+                [
+                  ("uri", str (uri file));
+                  ("version", version);
+                  ("spans", reference_titles observation file source);
+                ] );
+          ];
         publish file version
           (List.rev (Option.value ~default:[] (Files.find_opt file by_file))))
       !buffers

@@ -3,6 +3,13 @@ return function(root)
   local notes = root .. "/notes"
   local name = "akademeia-ospero"
   local group = vim.api.nvim_create_augroup(name .. ":" .. root, { clear = true })
+  local titles_key = name .. ".titles:" .. root
+  local titles = package.loaded[titles_key]
+  local titles_path = root .. "/.ospero/ospero/lit/nvim/titles.lua"
+  if not titles and vim.uv.fs_stat(titles_path) then
+    titles = dofile(titles_path)
+    package.loaded[titles_key] = titles
+  end
 
   local function notify(message)
     vim.notify(message, vim.log.levels.ERROR, { title = "Akademeia" })
@@ -37,6 +44,14 @@ return function(root)
       get_language_id = function()
         return "typst"
       end,
+      handlers = {
+        ["ospero/titles"] = function(_, params)
+          local target = vim.uri_to_bufnr(params.uri)
+          if titles and vim.api.nvim_buf_is_loaded(target) and vim.lsp.util.buf_versions[target] == params.version then
+            titles.update(target, params.spans)
+          end
+        end,
+      },
     }, { bufnr = buf, attach = attach })
   end
 
@@ -245,5 +260,39 @@ return function(root)
       setup(event.buf)
     end,
   })
+  if titles then
+    local function configure_window()
+      local win = vim.api.nvim_get_current_win()
+      if source(vim.api.nvim_win_get_buf(win)) then
+        vim.wo[win].conceallevel = 2
+        vim.wo[win].concealcursor = "nvic"
+      end
+      vim.schedule(titles.redraw)
+    end
+    vim.api.nvim_create_autocmd({ "BufWinEnter", "WinEnter" }, { group = group, callback = configure_window })
+    vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI", "WinClosed" }, {
+      group = group,
+      callback = function()
+        vim.schedule(titles.redraw)
+      end,
+    })
+    vim.api.nvim_create_autocmd("OptionSet", {
+      group = group,
+      pattern = { "conceallevel", "concealcursor" },
+      callback = function()
+        vim.schedule(titles.redraw)
+      end,
+    })
+    vim.api.nvim_create_autocmd({ "BufUnload", "LspDetach" }, {
+      group = group,
+      callback = function(event)
+        local client = event.data and vim.lsp.get_client_by_id(event.data.client_id)
+        if source(event.buf) and (event.event == "BufUnload" or (client and client.name == name)) then
+          titles.clear(event.buf)
+        end
+      end,
+    })
+    configure_window()
+  end
   setup(vim.api.nvim_get_current_buf())
 end
