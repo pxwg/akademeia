@@ -1,0 +1,26 @@
+# Akademeia 卡片
+
+卡片存在 `notes/` 中。用支持 `exrc` 的 Neovim 从仓库打开，启用 `:set exrc` 并用 `:trust` 信任根目录的 `.nvim.lua`。重新打开后，局部配置会通过当前 opam switch 启动 Ospero LSP。
+
+首次检出时初始化依赖。LSP 使用 Dune 3.24、Yojson 和 URI。
+
+```sh
+git submodule update --init
+opam install 'dune>=3.24' yojson uri
+opam exec -- dune build --root .ospero ./card_lsp.exe
+```
+
+| 键位 | 操作 |
+| --- | --- |
+| `<leader>zn` | 输入文件名和标题，创建并打开 Typst 卡片。文件名去掉可选的 `.typ` 后缀后用作 ID，留空才生成时间戳 |
+| `<leader>zf` | 按标题或 ID 查找并跳转到卡片，支持嵌套卡片 |
+| `<leader>zd` | 确认后删除当前根卡片的文件。存在跨文件引用或未保存修改时停止 |
+
+卡片由标题前紧邻的 `///` 和标题末尾的 `<id>` 声明。空的 `///` 使用默认元数据。唯一可编辑的字段是 `tags`，接受 `physics` 和 `math`，可选一个或两个。普通小节无需声明。可以使用更深一级的卡片标题声明嵌套卡片。
+
+```typst
+/// tags = ["physics", "math"]
+= 配分函数 <partition-function>
+```
+
+新卡片把输入的标题直接写成 Typst 标记。在元数据和 `@id` 处使用 LSP 补全。卡片标题、ID、引用、元数据字段和标签值会获得语义高亮。对卡片引用，Neovim 的 `K`、`grd` 和 `grr` 分别显示标题与标签、跳到定义和查找引用。
