@@ -41,6 +41,14 @@
   src: url("./fonts/courier-prime-400.woff2") format("woff2");
 }
 
+@font-face {
+  font-family: "Akademeia Han Serif";
+  font-style: normal;
+  font-weight: 250 900;
+  font-display: swap;
+  src: url("./fonts/akademeia-han-serif.woff2") format("woff2");
+}
+
 /* ---- Tokens: paper, ink, geometry ---------------------------------------- */
 
 :root {
@@ -58,9 +66,9 @@
   --zk-desk: #f6f6f5;
   --zk-tree-title: 17px;
   --zk-root-title: 20px;
-  --zk-serif: "Alegreya Variable", "Source Han Serif SC", "Songti SC", Georgia, serif;
-  --zk-sc: "Alegreya SC", "Source Han Serif SC", "Songti SC", serif;
-  --zk-mono: "Courier Prime", "JetBrains Mono", "Source Han Serif SC", "Songti SC", ui-monospace, Menlo, monospace;
+  --zk-serif: "Alegreya Variable", "Akademeia Han Serif", "Source Han Serif SC", "Songti SC", Georgia, serif;
+  --zk-sc: "Alegreya SC", "Akademeia Han Serif", "Source Han Serif SC", "Songti SC", serif;
+  --zk-mono: "Courier Prime", "JetBrains Mono", "Akademeia Han Serif", "Source Han Serif SC", "Songti SC", ui-monospace, Menlo, monospace;
 }
 
 *, *::before, *::after { box-sizing: border-box; }

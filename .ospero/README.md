@@ -19,6 +19,16 @@ opam exec -- dune build --root .ospero ./card_lsp.exe ./card_preview.exe
 
 发布时，在仓库的 **Settings → Pages → Source** 选择 **GitHub Actions**。推送到 `main` 后，workflow 会从源文件生成并部署 `_site/index.html`。也可以在 **Actions → Publish to GitHub Pages** 手动运行。
 
+阅读器内嵌思源宋体 WOFF2 子集，覆盖 GB 2312 一级汉字、生成子集时站内出现的汉字和中文标点。新增生僻字时，先生成当前预览，再用带 Brotli 支持的 FontTools 和 [Adobe 思源宋体 2.003R 的简体中文可变字体](https://raw.githubusercontent.com/adobe-fonts/source-han-serif/2.003R/Variable/TTF/Subset/SourceHanSerifCN-VF.ttf) 更新子集，最后重新构建页面。
+
+```sh
+./.ospero/preview
+python .ospero/reader/fonts/subset_han_serif.py /path/to/SourceHanSerifCN-VF.ttf index.html
+./.ospero/preview
+```
+
+字体按 [SIL OFL 1.1](reader/fonts/source-han-serif-OFL.txt) 分发。
+
 | 键位 | 操作 |
 | --- | --- |
 | `<leader>zn` | 输入文件名和标题，创建并打开 Typst 卡片。文件名去掉可选的 `.typ` 后缀后用作 ID，留空才生成时间戳 |
