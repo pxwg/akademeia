@@ -121,7 +121,7 @@ let observe_batches batches =
   (observation, List.concat diagnostics)
 
 type observation =
-  (metadata Frontend.decoded, relation, unit, Frontend.Diagnostic.t Frontend.failure) O.t
+  (metadata Frontend.decoded, relation, consumption, Frontend.Diagnostic.t Frontend.failure) O.t
 
 type snapshot = {
   sources : string Files.t;

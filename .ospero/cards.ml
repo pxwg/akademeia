@@ -119,17 +119,28 @@ module Decode = Frontend.Decode (struct
   let decode_action = Syntax.Frontend_input.decode_action input
 end)
 
+type consumption =
+  | Link_ref of Graph.Vertex_id.t
+  | Embed_card of Graph.Vertex_id.t
+  | Nested_card of Graph.Vertex_id.t
+
 let observe (project : Frontend.raw_project) =
   let module Driver = Frontend.Make (struct
     include Decode
 
     type nonrec relation = relation
-    type consumption = unit
+    type nonrec consumption = consumption
     type error = Frontend.Diagnostic.t
 
     let relate relation (target : string P.located) =
       match Graph.Vertex_id.of_string target.value with
-      | Ok id -> [ O.Relate { relation; target = { target with value = id } } ]
+      | Ok id ->
+          let emit =
+            match relation with
+            | Reference -> O.Emit (O.Observed.Consume (Link_ref id))
+            | Inclusion -> O.Emit (O.Observed.Consume (Embed_card id))
+          in
+          [ O.Relate { relation; target = { target with value = id } }; emit ]
       | Error message -> [ O.Fail (Syntax.Lang.Card.invalid ?span:target.span message) ]
 
     let interpret = function
@@ -137,7 +148,12 @@ let observe (project : Frontend.raw_project) =
       | Include target -> relate Inclusion target
       | Define contents -> (
           match Syntax.parse_contents config contents with
-          | Ok note -> [ O.Define (decode_source note) ]
+          | Ok note ->
+              let decoded = decode_source note in
+              [
+                O.Define decoded;
+                O.Emit (O.Observed.Consume (Nested_card decoded.value.id.value));
+              ]
           | Error errors -> List.map (fun diagnostic -> O.Fail diagnostic) errors)
   end) in
   Driver.observe project

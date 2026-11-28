@@ -1,3 +1,5 @@
-(executable
- (name card_lsp)
+(data_only_dirs reader)
+
+(executables
+ (names card_lsp card_preview)
  (libraries ospero yojson uri unix str))

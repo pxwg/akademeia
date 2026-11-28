@@ -7,13 +7,20 @@
 ```sh
 git submodule update --init
 opam install 'dune>=3.24' yojson uri
-opam exec -- dune build --root .ospero ./card_lsp.exe
+opam exec -- dune build --root .ospero ./card_lsp.exe ./card_preview.exe
+```
+
+生成离线单文件网页预览（默认输出到根目录 `index.html`，带 `--open` 自动在浏览器打开）：
+
+```sh
+./.ospero/preview --open
 ```
 
 | 键位 | 操作 |
 | --- | --- |
 | `<leader>zn` | 输入文件名和标题，创建并打开 Typst 卡片。文件名去掉可选的 `.typ` 后缀后用作 ID，留空才生成时间戳 |
 | `<leader>zf` | 按标题或 ID 查找并跳转到卡片，支持嵌套卡片 |
+| `<leader>zp` | 构建离线 HTML 阅读页并在浏览器中打开预览 |
 | `<leader>zd` | 确认后删除当前根卡片的文件。存在跨文件引用或未保存修改时停止 |
 | `<leader>oz` | 将当前子标题注册为卡片，添加 `///` 和第一个可用的 `<父ID:i>` |
 

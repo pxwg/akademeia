@@ -270,6 +270,24 @@ return function(root)
     vim.api.nvim_buf_delete(buf, {})
   end
 
+  local function preview_site()
+    local script = root .. "/.ospero/preview"
+    if not vim.uv.fs_stat(script) then
+      return notify("Preview script missing: " .. script)
+    end
+    local output = root .. "/index.html"
+    vim.notify("Building Akademeia preview...", vim.log.levels.INFO, { title = "Akademeia" })
+    vim.system({ script, "--open", "--output", output }, { cwd = root, text = true }, function(res)
+      vim.schedule(function()
+        if res.code ~= 0 then
+          notify((res.stderr and vim.trim(res.stderr) ~= "") and res.stderr or "Preview build failed")
+        else
+          vim.notify("Preview ready: " .. output, vim.log.levels.INFO, { title = "Akademeia" })
+        end
+      end)
+    end)
+  end
+
   local function setup(buf)
     if vim.bo[buf].buftype ~= "" then
       return
@@ -285,6 +303,7 @@ return function(root)
     end
     vim.keymap.set("n", "<leader>zn", new_card, { buffer = buf, desc = "New card" })
     vim.keymap.set("n", "<leader>zf", find_card, { buffer = buf, desc = "Find card" })
+    vim.keymap.set("n", "<leader>zp", preview_site, { buffer = buf, desc = "Preview HTML site" })
     if card then
       vim.keymap.set("n", "<leader>zd", delete_card, { buffer = buf, desc = "Delete card" })
       vim.keymap.set("n", "<leader>oz", function()
