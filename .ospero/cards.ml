@@ -43,12 +43,71 @@ let input =
           Ok (Include target));
     ]
 
+let zk_prefix = "zk:"
+let zk_prefix_length = String.length zk_prefix
+
+let missing_target ?span message =
+  Syntax.Invalid [ Syntax.Lang.Card.invalid ?span message ]
+
+let zk_target (target : string P.located) =
+  if target.value = zk_prefix then
+    missing_target ?span:target.span "Expected a card ID after zk:"
+  else if String.starts_with ~prefix:zk_prefix target.value then
+    let value =
+      String.sub target.value zk_prefix_length
+        (String.length target.value - zk_prefix_length)
+    in
+    let span =
+      Option.map
+        (fun (span : P.span) -> { span with start = span.start + zk_prefix_length })
+        target.span
+    in
+    Syntax.Matched (P.located ?span value)
+  else Syntax.No_match
+
+let at_target (context : Typst.context) (target : string P.located) =
+  match target.value, target.span with
+  | "zk", Some span ->
+      (* The Typst scanner treats a trailing colon as punctuation. *)
+      let colon = { span with start = span.stop; stop = span.stop + 1 } in
+      (match (context.slice colon).value.text with
+       | ":" ->
+           let span = { span with start = span.start - 1; stop = colon.stop } in
+           missing_target ~span "Expected a card ID after @zk:"
+       | _ | (exception Invalid_argument _) -> Syntax.No_match)
+  | _ -> zk_target target
+
 let config =
   let actions =
     Typst.actions
     |> Typst.Sugar.nested_card define (fun ~contents ~depth:_ -> contents)
-    |> Typst.Sugar.references link Fun.id
-    |> Typst.Sugar.include_note include_note Fun.id
+    |> Syntax.Action_rules.bind ~sugar:"zk-reference" link (fun node context ->
+        match node.P.value with
+        | Typst.Reference { target; _ } -> at_target context target
+        | Typst.Call
+            { name = { value = "ref"; _ };
+              arguments = [ { name = None; value = { value = Label value; span } } ];
+              trailing = []; _ } ->
+            let span = Option.map (fun (s : P.span) -> { s with start = s.start + 1; stop = s.stop - 1 }) span in
+            zk_target (P.located ?span value)
+        | _ -> Syntax.No_match)
+    |> Syntax.Action_rules.bind ~sugar:"include-note" include_note (fun node context ->
+        match node.P.value with
+        | Typst.Call { name = { value = "include-note"; _ }; trailing; arguments; inner }
+          when List.length trailing = 1
+               || (match arguments with
+                   | { name = None; value = { value = Contents _; _ } } :: _ -> true
+                   | _ -> false) ->
+            (match inner with
+             | [ { value = Typst.Reference { target; _ }; _ } ] ->
+                 at_target context target
+             | _ -> Syntax.No_match)
+            |> (function
+                | Syntax.No_match ->
+                    Syntax.Invalid
+                      [ Syntax.Lang.Card.invalid ?span:node.span "include-note takes one @zk:id reference" ]
+                | result -> result)
+        | _ -> Syntax.No_match)
   in
   Syntax.configure [ Typst.adapter ~actions input ]
 
@@ -61,7 +120,6 @@ module Decode = Frontend.Decode (struct
 end)
 
 let observe (project : Frontend.raw_project) =
-  let identities = Ids.of_list project.identities in
   let module Driver = Frontend.Make (struct
     include Decode
 
@@ -71,9 +129,8 @@ let observe (project : Frontend.raw_project) =
 
     let relate relation (target : string P.located) =
       match Graph.Vertex_id.of_string target.value with
-      | Ok id when relation = Inclusion || Ids.mem id identities ->
-          [ O.Relate { relation; target = { target with value = id } } ]
-      | _ -> []
+      | Ok id -> [ O.Relate { relation; target = { target with value = id } } ]
+      | Error message -> [ O.Fail (Syntax.Lang.Card.invalid ?span:target.span message) ]
 
     let interpret = function
       | Link target -> relate Reference target

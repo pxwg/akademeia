@@ -296,7 +296,7 @@ let serve root =
                     obj
                       [
                         ( "triggerCharacters",
-                          list (List.map str [ "@"; "/"; "["; "\""; "," ]) );
+                          list (List.map str [ ":"; "/"; "["; "\""; "," ]) );
                       ] );
                   ( "semanticTokensProvider",
                     obj

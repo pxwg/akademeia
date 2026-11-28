@@ -108,14 +108,16 @@ let metadata ~snippets ~source ~block ~at =
     else []
 
 let references ~file ~source ~at observation =
-  let start = back label source at in
-  if start = 0 || source.[start - 1] <> '@' then []
+  let prefix_start = back label source at in
+  let start = prefix_start + zk_prefix_length in
+  if prefix_start = 0 || source.[prefix_start - 1] <> '@' || at < start
+     || slice source prefix_start start <> zk_prefix then []
   else
     (* Probe an unfinished reference using the same scanner as a complete one. *)
     let probe = slice source 0 start ^ "x " ^ sub source start in
     let rec found (node : Typst.node P.located) =
       (match (node.value, node.span) with
-        | Reference _, Some span -> span.start = start - 1
+        | Reference _, Some span -> span.start = prefix_start - 1
         | _ -> false)
       || List.exists found (Typst.children node.value)
     in
