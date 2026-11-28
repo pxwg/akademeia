@@ -2,11 +2,12 @@
 
 卡片存在 `notes/` 中。用支持 `exrc` 的 Neovim 从仓库打开，启用 `:set exrc` 并用 `:trust` 信任根目录的 `.nvim.lua`。重新打开后，局部配置会通过当前 opam switch 启动 Ospero LSP。
 
-首次检出时初始化依赖。LSP 使用 Dune 3.24、Yojson 和 URI。
+首次检出时初始化依赖。LSP 使用 Dune 3.24、Yojson 和 URI。网页预览还需要 Typst 和 Node.js，MathJax 依赖由本地和 CI 共用的 npm 锁文件固定。
 
 ```sh
 git submodule update --init
 opam install 'dune>=3.24' yojson uri
+npm ci --prefix .ospero/reader
 opam exec -- dune build --root .ospero ./card_lsp.exe ./card_preview.exe
 ```
 
@@ -15,6 +16,8 @@ opam exec -- dune build --root .ospero ./card_lsp.exe ./card_preview.exe
 ```sh
 ./.ospero/preview --open
 ```
+
+发布时，在仓库的 **Settings → Pages → Source** 选择 **GitHub Actions**。推送到 `main` 后，workflow 会从源文件生成并部署 `_site/index.html`。也可以在 **Actions → Publish to GitHub Pages** 手动运行。
 
 | 键位 | 操作 |
 | --- | --- |

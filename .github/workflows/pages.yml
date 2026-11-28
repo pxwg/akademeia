@@ -1,0 +1,60 @@
+name: Publish to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.13.0'
+          cache: npm
+          cache-dependency-path: .ospero/reader/package-lock.json
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: '5.5.1'
+      - uses: typst-community/setup-typst@v5.3.2
+        with:
+          typst-version: '0.15.1'
+      - name: Install build dependencies
+        run: |
+          opam install --yes dune.3.24.2 yojson.3.0.0 uri.4.4.0
+          npm ci --prefix .ospero/reader
+      - name: Build the reader
+        run: |
+          mkdir -p _site
+          ./.ospero/preview --output "$PWD/_site/index.html"
+          grep -qF '<style data-zk-math>' _site/index.html
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
