@@ -295,6 +295,7 @@ return function(root)
       end, { buffer = buf, desc = "Register child card" })
       -- vim.keymap.set("n", "grd", vim.lsp.buf.definition, { buffer = buf, desc = "Go to definition" })
       if vim.bo[buf].filetype == "typst" then
+        vim.keymap.set("i", "@@", "@zk:", { buffer = buf, desc = "Insert card reference" })
         start(buf, true)
         start_tinymist(buf)
       end
