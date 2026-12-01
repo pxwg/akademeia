@@ -69,7 +69,7 @@ $
 于是，对速度关系的最后一项使用@zk:20261127T220144[莱布尼兹律]，我们有：
 $
   dot(bold(omega))_(S,S') times bold(x)' + bold(omega)_(S,S') times dot(bold(x)')
-  &= bold(beta)_(S,S') times bold(x)' + bold(omega)_(S,S') times bold(v)' \
+  &= bold(beta)_(S,S') times bold(x)' + bold(omega)_(S,S') times bold(v)'
   & quad + bold(omega)_(S,S') times (bold(omega)_(S,S') times bold(x)'),
 $
 
