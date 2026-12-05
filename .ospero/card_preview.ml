@@ -195,10 +195,39 @@ let render root obs =
     in
     graph_edges @ nested_edges
   in
-  let select f = dedup (List.filter_map f all_edges) in
-  let links_of id = select (fun (s, t, _) -> if s = id then Some t else None) in
-  let backlinks_of id = select (fun (s, t, _) -> if t = id then Some s else None) in
-  let parents_of id = select (fun (s, t, inc) -> if t = id && inc then Some s else None) in
+  let parents_of id =
+    dedup (List.filter_map (fun (s, t, inc) -> if t = id && inc then Some s else None) all_edges)
+  in
+  let included_by = Hashtbl.create (List.length ordered) in
+  List.iter
+    (fun (source, target, includes) ->
+      if includes then
+        let targets = Option.value (Hashtbl.find_opt included_by source) ~default:[] in
+        Hashtbl.replace included_by source (target :: targets))
+    all_edges;
+  let relationships = Hashtbl.create (List.length ordered) in
+  List.iter
+    (fun (_, id) ->
+      (* The card and its included prose form the boundary for both lists. *)
+      let included = Hashtbl.create 16 in
+      let rec visit card =
+        if not (Hashtbl.mem included card) then begin
+          Hashtbl.add included card ();
+          List.iter visit (Option.value (Hashtbl.find_opt included_by card) ~default:[])
+        end
+      in
+      visit id;
+      let backlinks, related =
+        List.fold_left
+          (fun (backlinks, related) (source, target, _) ->
+            match (Hashtbl.mem included source, Hashtbl.mem included target) with
+            | false, true -> (source :: backlinks, related)
+            | true, false -> (backlinks, target :: related)
+            | _ -> (backlinks, related))
+          ([], []) all_edges
+      in
+      Hashtbl.add relationships id (dedup (List.rev backlinks), dedup (List.rev related)))
+    ordered;
   let context_of id =
     let visited = Hashtbl.create 16 and roots = Hashtbl.create 4 in
     let rec visit node =
@@ -261,7 +290,8 @@ let render root obs =
   let article out vid id =
     let raw = Option.value (Hashtbl.find_opt raw_titles id) ~default:id in
     let tags = Option.value (Hashtbl.find_opt card_tags id) ~default:[] in
-    let ctx = context_of id and bl = backlinks_of id and rel = links_of id in
+    let ctx = context_of id in
+    let backlinks, related = Hashtbl.find relationships id in
     Printf.bprintf out
       "#html.elem(\"article\")[#html.elem(\"section\", attrs: (\"data-zk-node\": %s))[#html.elem(\"details\", attrs: (open: \"\", \"data-zk-view\": \"preview expand\"))[#html.elem(\"summary\")[#html.elem(\"header\")[#html.elem(\"h1\")[#title-refs[%s] "
       (json_string id) raw;
@@ -300,8 +330,8 @@ let render root obs =
     Buffer.add_string out "\n]]#html.elem(\"footer\")[";
     backmatter_group out "Context" ctx;
     if id <> "home" then begin
-      backmatter_group out "Backlinks" bl;
-      backmatter_group out "Related" rel
+      backmatter_group out "Backlinks" backlinks;
+      backmatter_group out "Related" related
     end;
     Buffer.add_string out "]]]\n"
   in
@@ -331,14 +361,15 @@ let render root obs =
       (List.map
          (fun (_, id) ->
            let tags = Option.value (Hashtbl.find_opt card_tags id) ~default:[] in
+           let backlinks, related = Hashtbl.find relationships id in
            `Assoc
              [
                ("id", `String id);
                ("title", `String (Hashtbl.find plain_titles id));
                ("tags", `List (List.map (fun s -> `String s) tags));
                ("context", `List (List.map (fun s -> `String s) (context_of id)));
-               ("backlinks", `List (List.map (fun s -> `String s) (backlinks_of id)));
-               ("links", `List (List.map (fun s -> `String s) (links_of id)));
+               ("backlinks", `List (List.map (fun s -> `String s) backlinks));
+               ("links", `List (List.map (fun s -> `String s) related));
              ])
          ordered)
   in
